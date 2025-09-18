@@ -1,9 +1,15 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
+import { collection, addDoc, doc, updateDoc, serverTimestamp, getDoc } from 'firebase/firestore';
+import { db, auth } from '../firebase/config';
+import { setAuthToken } from '../utils/auth';
+import { useAuth } from '../contexts/AuthContext';
+import { signInWithGoogle, saveUserToFirestore } from '../firebase/authService';
 import AccountTypeModal from './AccountTypeModal';
 import './AuthPages.css';
 
 const SignUp = ({ onNavigate }) => {
+  const { login } = useAuth();
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -11,6 +17,10 @@ const SignUp = ({ onNavigate }) => {
     password: ''
   });
   const [showAccountTypeModal, setShowAccountTypeModal] = useState(false);
+  const [googleUser, setGoogleUser] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [lastCreatedUserId, setLastCreatedUserId] = useState(null);
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -20,28 +30,164 @@ const SignUp = ({ onNavigate }) => {
     }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    console.log('Sign up data:', formData);
-    // Handle sign up logic here
-    // Show account type modal after successful registration
-    setShowAccountTypeModal(true);
+    
+    try {
+      // Basic form validation
+      if (!formData.firstName || !formData.lastName || !formData.email || !formData.password) {
+        throw new Error('Please fill in all fields');
+      }
+      
+      if (formData.password.length < 6) {
+        throw new Error('Password should be at least 6 characters long');
+      }
+      
+      // Prepare user data for Firestore
+      const userData = {
+        firstName: formData.firstName.trim(),
+        lastName: formData.lastName.trim(),
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password, // In a real app, you should hash this password
+        accountType: 'pending', // Will be updated when user selects account type
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        isActive: true
+      };
+      
+      // Save user data to Firestore
+      const docRef = await addDoc(collection(db, 'users'), userData);
+      
+      // Store the document ID for later use
+      setLastCreatedUserId(docRef.id);
+      
+      // Create user data for auth token
+      const authUserData = {
+        id: docRef.id,
+        email: userData.email,
+        firstName: userData.firstName,
+        lastName: userData.lastName,
+        accountType: userData.accountType
+      };
+      
+      // Set auth token in localStorage
+      setAuthToken(authUserData);
+      
+      // Update auth context
+      login(authUserData);
+      
+      // Log success
+      console.log('User registered successfully with ID: ', docRef.id);
+      
+      // Show success message
+      alert('Registration successful! Please select your account type.');
+      
+      // Reset form
+      setFormData({
+        firstName: '',
+        lastName: '',
+        email: '',
+        password: ''
+      });
+      
+      // Show account type selection modal
+      setShowAccountTypeModal(true);
+      
+    } catch (error) {
+      console.error('Error during registration:', error);
+      alert(`Registration failed: ${error.message}`);
+    }
   };
 
-  const handleSocialSignUp = (provider) => {
-    console.log(`Sign up with ${provider}`);
-    // Handle social sign up logic here
-    // Show account type modal after successful social sign up
-    setShowAccountTypeModal(true);
+  const handleGoogleSignUp = async () => {
+    try {
+      setLoading(true);
+      setError('');
+      const result = await signInWithGoogle(setShowAccountTypeModal);
+      
+      if (result.user.isNewUser) {
+        // Store the Google user data to use after account type selection
+        setGoogleUser(result.user);
+      } else {
+        // Existing user, log them in
+        const authUserData = {
+          id: result.user.uid,
+          email: result.user.email,
+          firstName: result.user.displayName?.split(' ')[0] || 'User',
+          lastName: result.user.displayName?.split(' ').slice(1).join(' '),
+          accountType: result.user.accountType || 'student',
+          photoURL: result.user.photoURL || ''
+        };
+        
+        // Set auth token and update context
+        setAuthToken(authUserData);
+        login(authUserData);
+        
+        // Redirect based on account type
+        onNavigate(authUserData.accountType === 'faculty' ? '/faculty-dashboard' : '/dashboard');
+      }
+    } catch (error) {
+      console.error('Google Sign-Up Error:', error);
+      setError(error.message || 'Failed to sign up with Google');
+    } finally {
+      setLoading(false);
+    }
   };
-
-  const handleAccountTypeSelect = (accountType) => {
-    setShowAccountTypeModal(false);
-    // Redirect to appropriate dashboard based on selected account type
-    if (accountType === 'faculty') {
-      onNavigate('/faculty-dashboard');
-    } else {
-      onNavigate('/dashboard');
+  
+  const handleAccountTypeSelect = async (accountType) => {
+    try {
+      setLoading(true);
+      setError('');
+      
+      if (googleUser) {
+        // Handle Google sign-up flow
+        const userData = await saveUserToFirestore(googleUser, accountType);
+        
+        const authUserData = {
+          id: userData.id,
+          email: userData.email,
+          firstName: userData.displayName?.split(' ')[0] || 'User',
+          lastName: userData.displayName?.split(' ').slice(1).join(' '),
+          accountType: accountType,
+          photoURL: userData.photoURL || ''
+        };
+        
+        setAuthToken(authUserData);
+        login(authUserData);
+        setShowAccountTypeModal(false);
+        onNavigate(accountType === 'faculty' ? '/faculty-dashboard' : '/dashboard');
+      } else if (lastCreatedUserId) {
+        // Handle email/password sign-up flow
+        const userRef = doc(db, 'users', lastCreatedUserId);
+        await updateDoc(userRef, {
+          accountType: accountType,
+          updatedAt: serverTimestamp()
+        });
+        
+        // Get updated user data
+        const userDoc = await getDoc(userRef);
+        const userData = userDoc.data();
+        
+        const authUserData = {
+          id: userDoc.id,
+          email: userData.email,
+          firstName: userData.firstName,
+          lastName: userData.lastName,
+          accountType: accountType
+        };
+        
+        setAuthToken(authUserData);
+        login(authUserData);
+        setShowAccountTypeModal(false);
+        onNavigate(accountType === 'faculty' ? '/faculty-dashboard' : '/dashboard');
+      } else {
+        throw new Error('No user data available');
+      }
+    } catch (error) {
+      console.error('Error saving account type:', error);
+      setError(error.message || 'Failed to complete sign up');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -72,28 +218,27 @@ const SignUp = ({ onNavigate }) => {
           {/* Social Sign Up Buttons */}
           <motion.div 
             className="social-login-section"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.4 }}
           >
-            <motion.button 
-              className="social-btn google-btn"
-              onClick={() => handleSocialSignUp('Google')}
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <div className="social-icon google-icon">
-                <svg width="20" height="20" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-                </svg>
+            <div className="social-login">
+              <p>Or sign up with</p>
+              <div className="social-buttons">
+                <button 
+                  type="button" 
+                  className="social-btn google"
+                  onClick={handleGoogleSignUp}
+                  disabled={loading}
+                >
+                  {loading ? (
+                    'Signing up...'
+                  ) : (
+                    <>
+                      <i className="bi bi-google"></i> Google
+                    </>
+                  )}
+                </button>
               </div>
-              Sign up with Google
-            </motion.button>
-
-
+              {error && <p className="error-message">{error}</p>}
+            </div>
           </motion.div>
 
           {/* Separator */}
@@ -170,7 +315,6 @@ const SignUp = ({ onNavigate }) => {
               />
             </div>
 
-
             <motion.button 
               type="submit" 
               className="auth-submit-btn"
@@ -193,12 +337,13 @@ const SignUp = ({ onNavigate }) => {
         </motion.div>
       </div>
 
-      {/* Account Type Modal */}
-      <AccountTypeModal
-        isOpen={showAccountTypeModal}
-        onSelectAccountType={handleAccountTypeSelect}
-        onClose={handleCloseAccountTypeModal}
-      />
+      {showAccountTypeModal && (
+        <AccountTypeModal 
+          onSelect={handleAccountTypeSelect}
+          loading={loading}
+          onClose={handleCloseAccountTypeModal}
+        />
+      )}
     </div>
   );
 };

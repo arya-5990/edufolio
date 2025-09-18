@@ -1,15 +1,24 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
+import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
+import { db, auth } from '../firebase/config';
+import { setAuthToken } from '../utils/auth';
+import { useAuth } from '../contexts/AuthContext';
+import { signInWithGoogle, saveUserToFirestore } from '../firebase/authService';
 import AccountTypeModal from './AccountTypeModal';
 import './AuthPages.css';
 
 const SignIn = ({ onNavigate }) => {
+  const { login } = useAuth();
   const [formData, setFormData] = useState({
     email: '',
     password: '',
     rememberMe: false
   });
   const [showAccountTypeModal, setShowAccountTypeModal] = useState(false);
+  const [googleUser, setGoogleUser] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -19,33 +28,168 @@ const SignIn = ({ onNavigate }) => {
     }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    console.log('Sign in data:', formData);
-    // Handle sign in logic here
-    // Show account type modal after successful login
-    setShowAccountTypeModal(true);
-  };
-
-  const handleSocialLogin = (provider) => {
-    console.log(`Sign in with ${provider}`);
-    // Handle social login logic here
-    // Show account type modal after successful social login
-    setShowAccountTypeModal(true);
-  };
-
-  const handleAccountTypeSelect = (accountType) => {
-    setShowAccountTypeModal(false);
-    // Redirect to appropriate dashboard based on selected account type
-    if (accountType === 'faculty') {
-      onNavigate('/faculty-dashboard');
-    } else {
-      onNavigate('/dashboard');
+    
+    try {
+      // Basic validation
+      if (!formData.email || !formData.password) {
+        throw new Error('Please enter both email and password');
+      }
+      
+      // Query Firestore for user with matching email and password
+      const usersRef = collection(db, 'users');
+      const q = query(
+        usersRef, 
+        where('email', '==', formData.email.trim().toLowerCase()),
+        where('password', '==', formData.password)
+      );
+      
+      const querySnapshot = await getDocs(q);
+      
+      if (querySnapshot.empty) {
+        throw new Error('Invalid email or password');
+      }
+      
+      // Get user data
+      const userDoc = querySnapshot.docs[0];
+      const userData = userDoc.data();
+      
+      // Create auth token
+      const authUserData = {
+        id: userDoc.id,
+        email: userData.email,
+        firstName: userData.firstName,
+        lastName: userData.lastName,
+        accountType: userData.accountType || 'student'
+      };
+      
+      // Set auth token in localStorage
+      setAuthToken(authUserData);
+      
+      // Update auth context
+      login(authUserData);
+      
+      // Show success message
+      alert('Login successful!');
+      
+      // Show account type selection if not already set
+      if (!userData.accountType) {
+        setShowAccountTypeModal(true);
+      } else {
+        // Redirect based on account type
+        onNavigate(userData.accountType === 'faculty' ? '/faculty-dashboard' : '/dashboard');
+      }
+      
+    } catch (error) {
+      console.error('Login error:', error);
+      alert(`Login failed: ${error.message}`);
     }
   };
 
-  const handleCloseAccountTypeModal = () => {
-    setShowAccountTypeModal(false);
+  const handleGoogleSignIn = async () => {
+    try {
+      setLoading(true);
+      setError('');
+      
+      // Handle Google sign-in
+      const result = await signInWithGoogle(setShowAccountTypeModal);
+      
+      if (result?.user) {
+        const userData = result.user;
+        
+        // Check if this is a new user
+        const userDoc = await getDoc(doc(db, 'users', userData.uid));
+        
+        if (!userDoc.exists()) {
+          // New user, store data for account type selection
+          setGoogleUser(userData);
+          setShowAccountTypeModal(true);
+        } else {
+          // Existing user, log them in
+          const userData = userDoc.data();
+          const authUserData = {
+            id: userDoc.id,
+            email: userData.email,
+            displayName: userData.displayName,
+            photoURL: userData.photoURL,
+            accountType: userData.accountType || 'student'
+          };
+          
+          // Set auth token in localStorage
+          setAuthToken(authUserData);
+          
+          // Update auth context
+          login(authUserData);
+          
+          // Redirect based on account type
+          onNavigate(userData.accountType === 'faculty' ? '/faculty-dashboard' : '/dashboard');
+        }
+      }
+    } catch (error) {
+      console.error('Google Sign-In Error:', error);
+      setError(error.message || 'Failed to sign in with Google');
+      
+      // Show more detailed error message in development
+      if (process.env.NODE_ENV === 'development') {
+        console.error('Full error object:', error);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAccountTypeSelect = async (accountType) => {
+    try {
+      setLoading(true);
+      setError('');
+      
+      if (!googleUser) {
+        throw new Error('No user data available');
+      }
+      
+      // Save user to Firestore with selected account type
+      const userData = {
+        uid: googleUser.uid,
+        email: googleUser.email,
+        displayName: googleUser.displayName || googleUser.email.split('@')[0],
+        photoURL: googleUser.photoURL || '',
+        accountType,
+        emailVerified: googleUser.emailVerified || false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        isActive: true
+      };
+      
+      // Save user to Firestore
+      await saveUserToFirestore(userData, accountType);
+      
+      // Create auth token
+      const authUserData = {
+        id: googleUser.uid,
+        email: googleUser.email,
+        displayName: googleUser.displayName || googleUser.email.split('@')[0],
+        photoURL: googleUser.photoURL || '',
+        accountType
+      };
+      
+      // Set auth token and update context
+      setAuthToken(authUserData);
+      login(authUserData);
+      
+      // Close the modal
+      setShowAccountTypeModal(false);
+      setGoogleUser(null);
+      
+      // Redirect based on account type
+      onNavigate(accountType === 'faculty' ? '/faculty-dashboard' : '/dashboard');
+      
+    } catch (error) {
+      console.error('Error saving account type:', error);
+      setError(error.message || 'Failed to save account type');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -75,24 +219,26 @@ const SignIn = ({ onNavigate }) => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.4 }}
           >
-            <motion.button 
-              className="social-btn google-btn"
-              onClick={() => handleSocialLogin('Google')}
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <div className="social-icon google-icon">
-                <svg width="20" height="20" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-                </svg>
+            <div className="social-login">
+              <p>Or sign in with</p>
+              <div className="social-buttons">
+                <button 
+                  type="button" 
+                  className="social-btn google"
+                  onClick={handleGoogleSignIn}
+                  disabled={loading}
+                >
+                  {loading ? (
+                    'Signing in...'
+                  ) : (
+                    <>
+                      <i className="bi bi-google"></i> Google
+                    </>
+                  )}
+                </button>
               </div>
-              Sign in with Google
-            </motion.button>
-
-
+              {error && <p className="error-message">{error}</p>}
+            </div>
           </motion.div>
 
           {/* Separator */}
@@ -141,7 +287,6 @@ const SignIn = ({ onNavigate }) => {
               />
             </div>
 
-
             <div className="form-options">
               <label className="checkbox-container">
                 <input
@@ -180,11 +325,12 @@ const SignIn = ({ onNavigate }) => {
         </motion.div>
       </div>
 
-      {/* Account Type Modal */}
+      {/* Account Type Selection Modal */}
       <AccountTypeModal
         isOpen={showAccountTypeModal}
-        onSelectAccountType={handleAccountTypeSelect}
-        onClose={handleCloseAccountTypeModal}
+        onClose={() => setShowAccountTypeModal(false)}
+        onSelect={handleAccountTypeSelect}
+        loading={loading}
       />
     </div>
   );

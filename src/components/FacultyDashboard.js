@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import FacultyEditProfileModal from './FacultyEditProfileModal';
 import FacultyProfileSetupModal from './FacultyProfileSetupModal';
 import AccountSettings from './AccountSettings';
@@ -10,7 +12,9 @@ import logoDark from '../Assets/logo-dark.png';
 import './StudentDashboard.css'; // Reusing the same CSS for consistency
 import './FacultyDashboard.css'; // Faculty-specific styles
 
-const FacultyDashboard = ({ onNavigate }) => {
+const FacultyDashboard = () => {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('profile');
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -108,6 +112,11 @@ const FacultyDashboard = ({ onNavigate }) => {
     setIsProfileSetupOpen(isProfileIncomplete);
   }, [userData]);
 
+  const handleSignOut = () => {
+    logout();
+    navigate('/signin');
+  };
+
   const toggleTheme = () => {
     setIsDarkMode(!isDarkMode);
   };
@@ -171,58 +180,49 @@ const FacultyDashboard = ({ onNavigate }) => {
     }, 200);
   };
 
-  const handleSignOut = () => {
-    // Clear any stored data
-    localStorage.removeItem('facultyProfileCompleted');
-    // Redirect to sign in page
-    if (onNavigate) {
-      onNavigate('/signin');
-    }
-  };
-
   const notifications = [
     {
       id: 1,
-      type: 'student_submission',
-      title: 'New Assignment Submission',
-      message: 'John Doe submitted assignment for Data Structures course',
-      time: '1 hour ago',
+      type: 'approval',
+      title: 'New Student Request',
+      message: 'John Doe has requested to join your Data Structures course',
+      time: '30 minutes ago',
       icon: '📝',
       unread: true
     },
     {
       id: 2,
       type: 'course_update',
-      title: 'Course Registration Update',
-      message: '5 new students enrolled in Web Development course',
-      time: '3 hours ago',
-      icon: '👥',
+      title: 'Assignment Submitted',
+      message: '15 students have submitted the Data Structures assignment',
+      time: '2 hours ago',
+      icon: '📚',
       unread: true
     },
     {
       id: 3,
-      type: 'achievement',
-      title: 'Student Achievement',
-      message: 'Jane Smith earned a certificate in Database Systems',
-      time: '5 hours ago',
-      icon: '🏆',
-      unread: true
+      type: 'system',
+      title: 'System Maintenance',
+      message: 'Scheduled maintenance this weekend. System will be down for 2 hours.',
+      time: '1 day ago',
+      icon: '⚙️',
+      unread: false
     },
     {
       id: 4,
-      type: 'reminder',
-      title: 'Upcoming Deadline',
-      message: 'Assignment deadline for Machine Learning course is tomorrow',
-      time: '1 day ago',
-      icon: '⏰',
+      type: 'achievement',
+      title: 'Course Milestone',
+      message: 'Your Web Development course has reached 100 enrollments!',
+      time: '3 days ago',
+      icon: '🏆',
       unread: false
     },
     {
       id: 5,
-      type: 'system',
-      title: 'System Update',
-      message: 'New features added to faculty dashboard',
-      time: '2 days ago',
+      type: 'announcement',
+      title: 'New Feature Available',
+      message: 'Try out the new gradebook feature in your courses',
+      time: '1 week ago',
       icon: '✨',
       unread: false
     }

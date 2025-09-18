@@ -4,6 +4,26 @@ import './index.css';
 import App from './App';
 import reportWebVitals from './reportWebVitals';
 
+// Configure global CORS settings
+if (process.env.NODE_ENV === 'development') {
+  // Add CORS headers for development
+  const originalFetch = window.fetch;
+  window.fetch = async function (url, options = {}) {
+    const response = await originalFetch(url, {
+      ...options,
+      headers: {
+        ...options.headers,
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+      },
+      mode: 'cors',
+      credentials: 'include'
+    });
+    return response;
+  };
+}
+
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
   <React.StrictMode>

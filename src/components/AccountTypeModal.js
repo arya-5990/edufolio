@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import './AccountTypeModal.css';
 
-const AccountTypeModal = ({ isOpen, onSelectAccountType, onClose }) => {
+const AccountTypeModal = ({ isOpen, onSelect, loading = false, onClose }) => {
   const [selectedType, setSelectedType] = useState('');
 
   const handleSelectType = (type) => {
@@ -11,26 +11,30 @@ const AccountTypeModal = ({ isOpen, onSelectAccountType, onClose }) => {
 
   const handleConfirm = () => {
     if (selectedType) {
-      onSelectAccountType(selectedType);
+      onSelect(selectedType);
     }
-  };
-
-  const handleClose = () => {
-    setSelectedType('');
-    onClose();
   };
 
   if (!isOpen) return null;
 
   return (
-    <div className="account-type-modal-overlay">
-      <motion.div 
-        className="account-type-modal"
-        initial={{ opacity: 0, scale: 0.8, y: 50 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.8, y: 50 }}
-        transition={{ duration: 0.3, ease: "easeOut" }}
-      >
+    <AnimatePresence>
+      <div className="account-type-modal-overlay" onClick={onClose}>
+        <motion.div 
+          className="account-type-modal"
+          onClick={(e) => e.stopPropagation()}
+          initial={{ opacity: 0, scale: 0.8, y: 50 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.8, y: 50 }}
+          transition={{ duration: 0.3, ease: "easeOut" }}
+        >
+          <button 
+            className="close-button"
+            onClick={onClose}
+            aria-label="Close modal"
+          >
+            &times;
+          </button>
         <div className="account-type-modal-header">
           <h2>Select Your Account Type</h2>
           <p>Choose the type of account that best describes your role</p>
@@ -92,21 +96,22 @@ const AccountTypeModal = ({ isOpen, onSelectAccountType, onClose }) => {
 
         <div className="account-type-modal-footer">
           <button 
-            className="cancel-btn"
-            onClick={handleClose}
-          >
-            Cancel
-          </button>
-          <button 
-            className={`confirm-btn ${selectedType ? 'enabled' : 'disabled'}`}
+            className={`confirm-btn ${!selectedType || loading ? 'disabled' : ''}`}
             onClick={handleConfirm}
-            disabled={!selectedType}
+            disabled={!selectedType || loading}
           >
-            Continue to Dashboard
+            {loading ? (
+              <>
+                <span className="spinner"></span> Setting up your account...
+              </>
+            ) : (
+              'Confirm Selection'
+            )}
           </button>
         </div>
       </motion.div>
-    </div>
+      </div>
+    </AnimatePresence>
   );
 };
 

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import EditProfileModal from './EditProfileModal';
 import ProfileSetupModal from './ProfileSetupModal';
 import MyAchievements from './MyAchievements';
@@ -11,7 +13,9 @@ import dashboardLogo from '../Assets/dashboard-logo.png';
 import logoDark from '../Assets/logo-dark.png';
 import './StudentDashboard.css';
 
-const StudentDashboard = ({ onNavigate }) => {
+const StudentDashboard = () => {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('profile');
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -77,6 +81,11 @@ const StudentDashboard = ({ onNavigate }) => {
     setIsProfileSetupOpen(isProfileIncomplete);
   }, [userData]);
 
+  const handleSignOut = () => {
+    logout();
+    navigate('/signin');
+  };
+
   const toggleTheme = () => {
     setIsDarkMode(!isDarkMode);
   };
@@ -138,15 +147,6 @@ const StudentDashboard = ({ onNavigate }) => {
     setTimeout(() => {
       setIsSearchOpen(false);
     }, 200);
-  };
-
-  const handleSignOut = () => {
-    // Clear any stored data
-    localStorage.removeItem('profileCompleted');
-    // Redirect to sign in page
-    if (onNavigate) {
-      onNavigate('/signin');
-    }
   };
 
   const notifications = [
